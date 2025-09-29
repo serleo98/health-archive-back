@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 import hvac
 import os
@@ -13,11 +14,24 @@ models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Health Archive API")
 
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # Vault client setup
 vault_client = hvac.Client(
     url=os.getenv("VAULT_URL"),
     token=os.getenv("VAULT_TOKEN")
 )
+
+@app.options("/register")
+async def register_options():
+    return {"message": "OK"}
 
 @app.post("/register", response_model=schemas.User)
 def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
@@ -28,6 +42,10 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
             detail="Email already registered"
         )
     return crud.create_user(db=db, user=user)
+
+@app.options("/login")
+async def login_options():
+    return {"message": "OK"}
 
 @app.post("/login", response_model=schemas.Token)
 async def login(
@@ -43,6 +61,10 @@ async def login(
         )
     access_token = create_access_token(data={"sub": user.email})
     return {"access_token": access_token, "token_type": "bearer"}
+
+@app.options("/patients/")
+async def patients_options():
+    return {"message": "OK"}
 
 @app.post("/patients/", response_model=schemas.Patient)
 async def create_patient(
