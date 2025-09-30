@@ -3,7 +3,6 @@ import hvac
 import os
 import json
 from typing import List, Optional
-import hashlib
 
 from . import models, schemas
 
@@ -32,14 +31,6 @@ except Exception as e:
     print(f"Error inicializando Vault: {e}")
     print("Asegúrate de configurar VAULT_URL y VAULT_TOKEN en las variables de entorno")
 
-# Función básica de hash usando SHA-256
-def get_password_hash(password: str):
-    return hashlib.sha256(password.encode()).hexdigest()
-
-# Función para verificar contraseñas
-def verify_password(plain_password: str, hashed_password: str):
-    return get_password_hash(plain_password) == hashed_password
-
 # Usuarios
 def get_user(db: Session, user_id: int):
     return db.query(models.User).filter(models.User.id == user_id).first()
@@ -54,24 +45,21 @@ def get_users(db: Session, skip: int = 0, limit: int = 100):
     return db.query(models.User).offset(skip).limit(limit).all()
 
 def create_user(db: Session, user: schemas.UserCreate):
-    # Usar hash básico con SHA-256
-    hashed_password = get_password_hash(user.password)
     db_user = models.User(
         email=user.email,
         username=user.username,
-        hashed_password=hashed_password
+        password=user.password
     )
     db.add(db_user)
     db.commit()
     db.refresh(db_user)
     return db_user
 
-def authenticate_user(db: Session, username: str, password: str):
-    user = get_user_by_username(db, username)
+def authenticate_user(db: Session, email: str, password: str):
+    user = get_user_by_email(db, email)
     if not user:
         return False
-    # Usar verificación básica con SHA-256
-    if not verify_password(password, user.hashed_password):
+    if password != user.password:
         return False
     return user
 
