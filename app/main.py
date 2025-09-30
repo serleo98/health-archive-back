@@ -8,11 +8,23 @@ from typing import List
 
 from . import models, schemas, crud
 from .database import engine, get_db
-from .auth import create_access_token, get_current_user
+from .auth import create_access_token, get_current_user, get_current_user_bearer
 
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Health Archive API")
+from fastapi.openapi.models import SecuritySchemeType
+
+app = FastAPI(
+    title="Health Archive API",
+    description="""
+    API para el sistema de archivo médico.
+    
+    ### Autenticación
+    1. Obtenga un token mediante el endpoint `/login`
+    2. Utilice ese token en el botón Authorize (arriba a la derecha) con el formato: `Bearer su_token_aquí`
+    """,
+    version="1.0.0"
+)
 
 # CORS configuration
 app.add_middleware(
@@ -22,6 +34,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Configuración del esquema de seguridad para Swagger
+app.swagger_ui_init_oauth = {
+    "usePkceWithAuthorizationCodeGrant": False,
+    "useBasicAuthenticationWithAccessCodeGrant": False
+}
+
+# Añadimos el esquema de seguridad Bearer a la documentación OpenAPI
+app.openapi_tags = [
+    {"name": "auth", "description": "Operaciones de autenticación"},
+    {"name": "patients", "description": "Operaciones con pacientes"}
+]
+
+# Definir el esquema de seguridad Bearer
+app.openapi_components = {
+    "securitySchemes": {
+        "Bearer": {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT"
+        }
+    }
+}
+
+# Aplicar seguridad global
+app.openapi_security = [{"Bearer": []}]
 
 # Vault client setup
 vault_client = hvac.Client(
@@ -33,7 +71,7 @@ vault_client = hvac.Client(
 async def register_options():
     return {"message": "OK"}
 
-@app.post("/register", response_model=schemas.User)
+@app.post("/register", response_model=schemas.User, tags=["auth"])
 def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
     db_user = crud.get_user_by_email(db, email=user.email)
     if db_user:
@@ -47,7 +85,7 @@ def register_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
 async def login_options():
     return {"message": "OK"}
 
-@app.post("/login", response_model=schemas.Token)
+@app.post("/login", response_model=schemas.Token, tags=["auth"])
 async def login(
     user_credentials: schemas.UserLogin,
     db: Session = Depends(get_db)
@@ -66,19 +104,19 @@ async def login(
 async def patients_options():
     return {"message": "OK"}
 
-@app.post("/patients/", response_model=schemas.Patient)
+@app.post("/patients/", response_model=schemas.Patient, tags=["patients"])
 async def create_patient(
     patient: schemas.PatientCreate,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user_bearer),
     db: Session = Depends(get_db)
 ):
     return crud.create_patient(db=db, patient=patient, user_id=current_user.id)
 
-@app.get("/patients/", response_model=List[schemas.Patient])
+@app.get("/patients/", response_model=List[schemas.Patient], tags=["patients"])
 async def read_patients(
     skip: int = 0,
     limit: int = 100,
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(get_current_user_bearer),
     db: Session = Depends(get_db)
 ):
     patients = crud.get_patients(db, user_id=current_user.id, skip=skip, limit=limit)
